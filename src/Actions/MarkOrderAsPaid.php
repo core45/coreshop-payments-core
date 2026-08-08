@@ -70,11 +70,17 @@ final class MarkOrderAsPaid
                 return false;
             }
 
-            // Take the lock's authoritative column values, but keep anything the caller
-            // assigned in memory and has not saved — setRawAttributes() alone would
-            // silently discard those writes.
-            $attributes = array_merge($locked->getAttributes(), $order->getDirty());
-            $order->setRawAttributes($attributes, sync: true);
+            // Adopt the locked row's state, so the caller keeps seeing the object it
+            // passed in and sees the authoritative values.
+            //
+            // This discards anything the caller assigned to $order and did not save.
+            // That is deliberate: callers must pass state through $gatewayData, which is
+            // what all six of them do today — P24 saves its bookkeeping before calling,
+            // and RedSys' in-memory writes are on the decline and cancel paths that never
+            // reach here. Merging $order->getDirty() back in does not work, because
+            // `sync: true` immediately marks the merged values as original and save()
+            // then writes nothing.
+            $order->setRawAttributes($locked->getAttributes(), sync: true);
 
             return $this->confirm($order, $gateway, $gatewayData);
         });
