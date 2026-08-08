@@ -1,0 +1,123 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Core45\Payments\Actions;
+
+use App\Enums\OrderStatus;
+use App\Models\Order;
+use App\Models\Product;
+use App\Services\StockService;
+use Core45\Payments\Events\PaymentConfirmed;
+
+/**
+ * The single implementation of "this order has been paid".
+ *
+ * Before this existed, six gateway callbacks each carried their own copy of this
+ * logic and the copies disagreed — see the parent plan §1.4. Consolidating them is
+ * therefore a behaviour decision, not a deduplication. The decisions taken, all
+ * recorded in Phase 1 §4.3:
+ *
+ * (a) Notifications are sent for EVERY gateway. Previously only P24, PayPal and
+ *     RedSys sent them; Stripe-async and TubaPay orders were silent. There is
+ *     deliberately no $notify flag and no per-gateway opt-out — keeping the
+ *     signature free of one is what stops the old inconsistency returning.
+ *     The jobs are dispatched by HandlePaymentConfirmed, off the event below.
+ *
+ * (b) The whole action is idempotent. P24, PayPal and RedSys had no guard, so a
+ *     replayed webhook deducted stock twice. Returning early on an already-paid
+ *     order is why handle() returns bool rather than void.
+ *
+ * (c) TubaPay orders now deduct stock. The TubaPay listener previously set `paid`
+ *     and `status_id` only, so a BNPL sale left its reservation held forever.
+ *
+ * A fourth consequence, which follows from the plan's step 5 rather than from an
+ * explicit decision: P24, PayPal and RedSys orders now get a status of PROCESSING
+ * (or COMPLETED when nothing physical is being shipped). Those three callbacks
+ * previously left status_id untouched.
+ */
+final class MarkOrderAsPaid
+{
+    public function __construct(private readonly StockService $stockService) {}
+
+    /**
+     * Mark an order paid, consume its stock reservation and announce it.
+     *
+     * @param  string  $gateway  Gateway identifier recorded on the order
+     * @param  array<string, mixed>  $gatewayData  Optional bookkeeping. Recognised keys:
+     *                                             payment_gateway_order_id,
+     *                                             payment_gateway_method_id,
+     *                                             payment_gateway_statement,
+     *                                             data (merged into the order's data column)
+     * @return bool False when the order was already paid, i.e. this was a replay.
+     */
+    public function handle(Order $order, string $gateway, array $gatewayData = []): bool
+    {
+        if ($order->paid) {
+            return false;
+        }
+
+        $order->paid = true;
+        $order->payment_gateway_name = $gateway;
+
+        foreach (['payment_gateway_order_id', 'payment_gateway_method_id', 'payment_gateway_statement'] as $key) {
+            if (array_key_exists($key, $gatewayData) && $gatewayData[$key] !== null) {
+                $order->{$key} = $gatewayData[$key];
+            }
+        }
+
+        if (array_key_exists('data', $gatewayData)) {
+            $order->data = $gatewayData['data'];
+        }
+
+        $this->deductStock($order);
+
+        $order->status_id = $this->hasPhysicalItems($order)
+            ? OrderStatus::PROCESSING
+            : OrderStatus::COMPLETED;
+
+        $order->save();
+
+        event(new PaymentConfirmed($order, $gateway, $gatewayData));
+
+        return true;
+    }
+
+    /**
+     * Convert the order's held reservation into an actual stock deduction.
+     *
+     * Skipped when stock was already confirmed, so an order that somehow reaches
+     * this action twice without `paid` being set cannot double-deduct either.
+     */
+    private function deductStock(Order $order): void
+    {
+        if ($order->stock_confirmed_at !== null) {
+            return;
+        }
+
+        foreach ($order->normalItems as $item) {
+            if ($item->itemable_type !== Product::class) {
+                continue;
+            }
+
+            $product = Product::query()->whereKey($item->itemable_id)->first();
+
+            if (!$product) {
+                continue;
+            }
+
+            if ($this->stockService->isReservationEnabled()) {
+                $this->stockService->deductStock($product, $item->quantity);
+            } else {
+                $this->stockService->deductStockImmediately($product, $item->quantity);
+            }
+        }
+
+        $order->stock_confirmed_at = now();
+    }
+
+    private function hasPhysicalItems(Order $order): bool
+    {
+        return $order->normalItems()->where('is_virtual', false)->exists();
+    }
+}

@@ -1,0 +1,93 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Core45\Payments\Filament\Actions;
+
+use App\Models\Order;
+use Core45\Payments\Contracts\RefundablePaymentMethodInterface;
+use Core45\Payments\PaymentMethodRegistry;
+use Filament\Actions\Action;
+use Filament\Forms\Components\TextInput;
+use Filament\Notifications\Notification;
+use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Facades\Log;
+
+/**
+ * Shared refund action, driven entirely by RefundablePaymentMethodInterface.
+ *
+ * Visible only when the order's own payment method both implements that contract
+ * and reports the order as refundable, so a gateway with no refund support simply
+ * never shows the button and no host code needs to know which gateways those are.
+ *
+ * Usage in a resource: RefundOrderAction::make() on an Order record.
+ */
+final class RefundOrderAction
+{
+    public static function make(string $name = 'refundPayment'): Action
+    {
+        return Action::make($name)
+            ->label(__('payments-core::messages.refund.label'))
+            ->icon(Heroicon::OutlinedReceiptRefund)
+            ->color('danger')
+            ->requiresConfirmation()
+            ->visible(fn (Order $record): bool => self::refundableMethodFor($record) !== null)
+            ->schema([
+                TextInput::make('amount')
+                    ->label(__('payments-core::messages.refund.amount'))
+                    ->helperText(__('payments-core::messages.refund.amount_help'))
+                    ->numeric()
+                    ->minValue(1)
+                    ->required()
+                    ->default(fn (Order $record): int => (int) $record->total),
+            ])
+            ->action(function (array $data, Order $record): void {
+                $method = self::refundableMethodFor($record);
+
+                if ($method === null) {
+                    Notification::make()
+                        ->title(__('payments-core::messages.refund.unsupported'))
+                        ->danger()
+                        ->send();
+
+                    return;
+                }
+
+                try {
+                    $method->refund($record, (int) $data['amount']);
+
+                    Notification::make()
+                        ->title(__('payments-core::messages.refund.succeeded'))
+                        ->success()
+                        ->send();
+                } catch (\Throwable $e) {
+                    Log::error('payments-core: refund failed', [
+                        'order' => $record->uuid,
+                        'gateway' => $method->getName(),
+                        'message' => $e->getMessage(),
+                    ]);
+
+                    Notification::make()
+                        ->title(__('payments-core::messages.refund.failed'))
+                        ->body($e->getMessage())
+                        ->danger()
+                        ->send();
+                }
+            });
+    }
+
+    private static function refundableMethodFor(Order $order): ?RefundablePaymentMethodInterface
+    {
+        if (!$order->paid) {
+            return null;
+        }
+
+        $method = app(PaymentMethodRegistry::class)->get((int) $order->payment_method_id);
+
+        if (!$method instanceof RefundablePaymentMethodInterface) {
+            return null;
+        }
+
+        return $method->canRefund($order) ? $method : null;
+    }
+}
