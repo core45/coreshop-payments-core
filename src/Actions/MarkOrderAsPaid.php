@@ -63,23 +63,37 @@ final class MarkOrderAsPaid
         // individual decrement atomic; it does nothing to stop the deduction happening
         // twice. The visible damage is doubled stock loss and a second PaymentConfirmed,
         // which re-sends the customer and admin payment-received mail.
-        return DB::transaction(function () use ($order, $gateway, $gatewayData): bool {
+        $confirmed = DB::transaction(function () use ($order, $gateway, $gatewayData): bool {
             $locked = Order::query()->whereKey($order->getKey())->lockForUpdate()->first();
 
             if ($locked === null || $locked->paid) {
                 return false;
             }
 
-            // Carry the lock's authoritative state onto the caller's instance, so the
-            // caller keeps seeing the object it passed in.
-            $order->setRawAttributes($locked->getAttributes(), sync: true);
+            // Take the lock's authoritative column values, but keep anything the caller
+            // assigned in memory and has not saved — setRawAttributes() alone would
+            // silently discard those writes.
+            $attributes = array_merge($locked->getAttributes(), $order->getDirty());
+            $order->setRawAttributes($attributes, sync: true);
 
             return $this->confirm($order, $gateway, $gatewayData);
         });
+
+        // Deliberately outside the transaction. Every queue connection in this
+        // application has `after_commit => false`, so a listener's job is enqueued the
+        // moment it is dispatched — from inside the transaction a worker could pick it
+        // up and query an order row that has not committed yet, and see it unpaid.
+        if ($confirmed) {
+            event(new PaymentConfirmed($order, $gateway, $gatewayData));
+        }
+
+        return $confirmed;
     }
 
     /**
      * The confirmation itself. Always called inside handle()'s lock.
+     *
+     * Does not emit PaymentConfirmed — handle() does that after the commit.
      *
      * @param  array<string, mixed>  $gatewayData
      */
@@ -105,8 +119,6 @@ final class MarkOrderAsPaid
             : OrderStatus::COMPLETED;
 
         $order->save();
-
-        event(new PaymentConfirmed($order, $gateway, $gatewayData));
 
         return true;
     }
