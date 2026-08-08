@@ -19,7 +19,12 @@ use Illuminate\Support\Collection;
  * Methods reach the registry two ways:
  *
  * 1. `config('payment-methods.methods')` in the host — the original mechanism.
- * 2. `extend()`, called from a gateway package's service provider `register()`.
+ * 2. `extend()`, called from a gateway package's service provider **`boot()`**.
+ *    Never `register()`: provider load order is alphabetical by class name and every
+ *    `register()` runs before any `boot()`, so a package sorting ahead of
+ *    `Core45\Payments\...` would resolve a throwaway registry and disappear from
+ *    checkout with no error at all. Every shipped package does this correctly; this
+ *    docblock previously said `register()` and contradicted them.
  *
  * Host config wins over package defaults **per key**, so a host can disable a
  * packaged gateway with a single `active => false` entry without restating its

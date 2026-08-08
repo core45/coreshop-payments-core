@@ -45,6 +45,16 @@ final class ReleaseOrderStock
             }
         }
 
+        // Clearing this is what makes the release stick, and it is also the guard at
+        // the top of this method. Without it, ReleaseExpiredStockReservations still
+        // matches the order — it selects on `paid = false AND stock_reserved_at IS NOT
+        // NULL AND stock_confirmed_at IS NULL` — and releases the same quantity a second
+        // time once the reservation window elapses, handing back capacity that other
+        // pending orders are holding. Every gateway reaches this through PaymentFailed,
+        // so the over-count applied to all of them.
+        $order->stock_reserved_at = null;
+        $order->save();
+
         return true;
     }
 }

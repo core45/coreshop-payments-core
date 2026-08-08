@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Services\StockService;
 use Core45\Payments\Events\PaymentConfirmed;
+use Illuminate\Support\Facades\DB;
 
 /**
  * The single implementation of "this order has been paid".
@@ -53,10 +54,37 @@ final class MarkOrderAsPaid
      */
     public function handle(Order $order, string $gateway, array $gatewayData = []): bool
     {
-        if ($order->paid) {
-            return false;
-        }
+        // The `paid` check and the write it guards have to happen under one lock.
+        // Read-then-write on a detached model is a time-of-check/time-of-use race: two
+        // notifications for the same order — a gateway retry landing beside the original,
+        // or a queued job retried while the first attempt is still running — each read
+        // `paid = false`, each read `stock_confirmed_at = null`, and both run the full
+        // deduction. StockService::deductStock locks per product, which makes each
+        // individual decrement atomic; it does nothing to stop the deduction happening
+        // twice. The visible damage is doubled stock loss and a second PaymentConfirmed,
+        // which re-sends the customer and admin payment-received mail.
+        return DB::transaction(function () use ($order, $gateway, $gatewayData): bool {
+            $locked = Order::query()->whereKey($order->getKey())->lockForUpdate()->first();
 
+            if ($locked === null || $locked->paid) {
+                return false;
+            }
+
+            // Carry the lock's authoritative state onto the caller's instance, so the
+            // caller keeps seeing the object it passed in.
+            $order->setRawAttributes($locked->getAttributes(), sync: true);
+
+            return $this->confirm($order, $gateway, $gatewayData);
+        });
+    }
+
+    /**
+     * The confirmation itself. Always called inside handle()'s lock.
+     *
+     * @param  array<string, mixed>  $gatewayData
+     */
+    private function confirm(Order $order, string $gateway, array $gatewayData): bool
+    {
         $order->paid = true;
         $order->payment_gateway_name = $gateway;
 
