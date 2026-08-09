@@ -7,6 +7,62 @@ payments package: it assumes the Coreshop kernel (`App\Models\Order`,
 `App\Models\Currency`, `App\Services\StockService`, the checkout pipeline) and is
 useless outside it. The `coreshop-` prefix says so deliberately.
 
+## Installation
+
+```bash
+composer require core45/coreshop-payments-core
+php artisan vendor:publish --tag=payments-core-config   # only to override defaults
+php artisan shield:generate                             # permission for the overview page
+```
+
+There is no gateway to configure and no `.env` variable to set — `config/payments-core.php`
+reads none. Its keys:
+
+| Key | Default | Purpose |
+|---|---|---|
+| `order_model` | `App\Models\Order::class` | The order class the package looks up (lookups only; public method signatures still type-hint the concrete class) |
+| `panel_id` | `'admin'` | The Filament panel `PaymentsCorePlugin` attaches to |
+| `notify_jobs` | `OrderPaymentReceivedUserNotifyJob`, `OrderPaymentReceivedAdminNotifyJob` | Dispatched by `HandlePaymentConfirmed` on every successful payment |
+| `routes` | `front.page.welcome`, `front.checkout.payment.success`, `front.checkout.payment.failed` | Route names the shared code redirects to |
+
+Override with `php artisan vendor:publish --tag=payments-core-config` — needed if the
+admin panel's ID is not `admin`, or the host uses different route names for those three
+pages.
+
+### Host prerequisites
+
+This package does not run standalone; it expects the following to already exist in the
+host application:
+
+- **`App\Models\Order`** with the attributes `MarkOrderAsPaid` and `ReleaseOrderStock`
+  read/write directly: `paid`, `payment_gateway_name`, `payment_gateway_order_id`,
+  `payment_gateway_method_id`, `payment_gateway_statement`, `data`, `status_id`,
+  `stock_confirmed_at`, `stock_reserved_at`, plus a `normalItems` relation whose items
+  expose `itemable_type`, `itemable_id`, `quantity` and `is_virtual`.
+- **`App\Models\Currency`** with a `code` attribute — read by
+  `AbstractPaymentMethod::supportsCurrency()`.
+- **`App\Services\StockService`** with `isReservationEnabled()`, `deductStock()`,
+  `deductStockImmediately()` and `releaseStock()` — confirmed present in this app at
+  `app/Services/StockService.php`.
+- **`App\Enums\OrderStatus`** with `PROCESSING` and `COMPLETED` cases — `MarkOrderAsPaid`
+  sets one of the two depending on whether the order has physical items.
+- **`App\Models\Product`** — `MarkOrderAsPaid`/`ReleaseOrderStock` load it by
+  `itemable_id` to pass to `StockService`.
+- **`config/payment-methods.php`** — confirmed present in this app. Host entries under
+  `payment-methods.methods.{id}` override package defaults **per key**; an absent
+  gateway package is a silently absent method (see below).
+
+### Verifying the install
+
+- The Payment Methods overview page appears in the configured panel's nav (default
+  `admin`) — `PaymentsCorePlugin` self-registers via `Panel::configureUsing()`, so its
+  absence means either the panel ID does not match `payments-core.panel_id` or the
+  panel is filament-cached (see **Deploy note** below).
+- `php artisan tinker --execute 'app(Core45\Payments\PaymentMethodRegistry::class)->all();'`
+  should return the registered methods — `PaymentMethodRegistry::all()` resolves every
+  class registered via `extend()` or `config('payment-methods.methods')`, skipping any
+  whose class does not exist.
+
 ## What it provides
 
 | Piece | Purpose |
