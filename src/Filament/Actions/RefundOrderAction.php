@@ -32,12 +32,19 @@ final class RefundOrderAction
             ->color('danger')
             ->requiresConfirmation()
             ->visible(fn (Order $record): bool => self::refundableMethodFor($record) !== null)
+            // Refunding moves real money, so it is gated on the order policy's `update`
+            // ability rather than on panel access alone — a staff member who may look at
+            // orders is not automatically someone who may refund one.
+            ->authorize(fn (Order $record): bool => auth()->user()?->can('update', $record) ?? false)
             ->schema([
                 TextInput::make('amount')
                     ->label(__('payments-core::messages.refund.amount'))
                     ->helperText(__('payments-core::messages.refund.amount_help'))
                     ->numeric()
                     ->minValue(1)
+                    // Upper bound matters as much as the lower one: without it a typo
+                    // sends the gateway a refund larger than the order was ever charged.
+                    ->maxValue(fn (Order $record): int => (int) $record->total)
                     ->required()
                     ->default(fn (Order $record): int => (int) $record->total),
             ])
