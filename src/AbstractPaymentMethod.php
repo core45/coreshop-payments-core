@@ -143,7 +143,7 @@ abstract class AbstractPaymentMethod implements PaymentMethodInterface
         $errorData = [
             'context' => $context,
             'message' => $e->getMessage(),
-            'exception_class' => get_class($e),
+            'exception_class' => $e::class,
             'file' => $e->getFile(),
             'line' => $e->getLine(),
             'trace' => $e->getTraceAsString(),
@@ -169,8 +169,8 @@ abstract class AbstractPaymentMethod implements PaymentMethodInterface
         Log::error("PAYMENT ERROR [{$context}]: {$e->getMessage()}", $errorData);
 
         alert()->error(
-            'Ups. An error occurred.',
-            'On-line payment system error. Try again later or contact us by e-mail or phone. We apologize for inconvenience.'
+            __('payments-core::messages.payment_error.title'),
+            __('payments-core::messages.payment_error.text')
         );
 
         return new RedirectResponse(route(config('payments-core.routes.welcome', 'front.page.welcome')));

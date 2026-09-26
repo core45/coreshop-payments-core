@@ -32,4 +32,9 @@ return [
         'unsupported' => 'This payment method does not support refunds.',
     ],
 
+    'payment_error' => [
+        'title' => 'Ups. An error occurred.',
+        'text' => 'On-line payment system error. Try again later or contact us by e-mail or phone. We apologize for inconvenience.',
+    ],
+
 ];
