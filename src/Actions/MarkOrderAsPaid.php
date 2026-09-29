@@ -115,7 +115,9 @@ final class MarkOrderAsPaid
         }
 
         if (array_key_exists('data', $gatewayData)) {
-            $order->data = $gatewayData['data'];
+            // Merge, never assign: checkout keeps the delivery point and shipping
+            // destination in this column, and a gateway payload must not wipe them.
+            $order->data = array_merge($order->data ?? [], $gatewayData['data']);
         }
 
         $this->deductStock($order);
