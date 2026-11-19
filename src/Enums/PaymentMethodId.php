@@ -11,7 +11,7 @@ namespace Core45\Payments\Enums;
  * a value must never be renumbered or reused once orders carry it. Add new methods
  * with the next free ID only.
  *
- * Next free ID: 13.
+ * Next free ID: 14.
  *
  * Not used as an Eloquent cast on orders.payment_method_id — the column is compared
  * against raw integers in Blade views and Livewire state, so casting it would turn
@@ -34,4 +34,5 @@ enum PaymentMethodId: int
     case Paczkomat = 10;
     case TubaPay = 11;
     case IngPay = 12;
+    case Tpay = 13;
 }
