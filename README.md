@@ -80,13 +80,16 @@ host application:
 
 ## Registering a gateway from a package
 
-Call `extend()` from your service provider's **`register()`**, not `boot()`:
+Call `extend()` from your service provider's **`boot()`**, never `register()`:
 
 ```php
 public function register(): void
 {
     $this->mergeConfigFrom(__DIR__.'/../config/mygateway.php', 'mygateway');
+}
 
+public function boot(): void
+{
     $this->app->make(PaymentMethodRegistry::class)->extend(
         PaymentMethodId::IngPay->value,
         IngPayPaymentMethod::class,
@@ -98,6 +101,13 @@ public function register(): void
     );
 }
 ```
+
+The registry singleton is bound in `PaymentsCoreServiceProvider::register()`. Discovered
+providers load alphabetically by class name, and every `register()` runs before any
+`boot()`: a package that sorts before `Core45\Payments` (`Core45\IngPay`,
+`Core45\OfflinePayments`) and resolves the registry from `register()` gets a throwaway
+instance, and its methods silently vanish from checkout. In `boot()` the binding always
+exists, whatever the package is called.
 
 Host config overrides package defaults **per key**. Setting
 `config('payment-methods.methods.12.active') = false` disables the gateway without
