@@ -32,7 +32,7 @@ return [
 
     /*
     | Dispatched by HandlePaymentConfirmed on every successful payment, for every
-    | gateway. Before this package existed only P24, PayPal and RedSys sent them.
+    | gateway.
     */
     'notify_jobs' => [
         OrderPaymentReceivedUserNotifyJob::class,

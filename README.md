@@ -15,7 +15,7 @@ php artisan vendor:publish --tag=payments-core-config   # only to override defau
 php artisan shield:generate                             # permission for the overview page
 ```
 
-There is no gateway to configure and no `.env` variable to set — `config/payments-core.php`
+There is no gateway to configure and no `.env` variable to set. `config/payments-core.php`
 reads none. Its keys:
 
 | Key | Default | Purpose |
@@ -42,13 +42,12 @@ host application:
 - **`App\Models\Currency`** with a `code` attribute — read by
   `AbstractPaymentMethod::supportsCurrency()`.
 - **`App\Services\StockService`** with `isReservationEnabled()`, `deductStock()`,
-  `deductStockImmediately()` and `releaseStock()` — confirmed present in this app at
-  `app/Services/StockService.php`.
+  `deductStockImmediately()` and `releaseStock()` (host path `app/Services/StockService.php`).
 - **`App\Enums\OrderStatus`** with `PROCESSING` and `COMPLETED` cases — `MarkOrderAsPaid`
   sets one of the two depending on whether the order has physical items.
 - **`App\Models\Product`** — `MarkOrderAsPaid`/`ReleaseOrderStock` load it by
   `itemable_id` to pass to `StockService`.
-- **`config/payment-methods.php`** — confirmed present in this app. Host entries under
+- **`config/payment-methods.php`** in the host. Host entries under
   `payment-methods.methods.{id}` override package defaults **per key**; an absent
   gateway package is a silently absent method (see below).
 
@@ -72,7 +71,8 @@ host application:
 | `Contracts\RefundablePaymentMethodInterface` | Optional; drives the shared Filament refund action |
 | `AbstractPaymentMethod` | Gateway-agnostic base class. Imports no payment SDK |
 | `PaymentMethodRegistry` | Lookup and filtering, plus `extend()` for package registration |
-| `Enums\PaymentMethodId` | The central integer-ID registry. Next free ID: 14 |
+| `Enums\PaymentMethodId` | The central integer-ID registry. Next free ID: 14. Ids are persisted in `orders.payment_method_id`: never renumber or reuse one |
+| `Support\OrderReturnReference` | Signed order reference for gateway return URLs (see below) |
 | `Events\{PaymentInitiated,PaymentConfirmed,PaymentFailed}` | The gateway lifecycle |
 | `Actions\MarkOrderAsPaid` | The single "this order is paid" implementation |
 | `Actions\ReleaseOrderStock` | Its mirror for the failure path |
@@ -131,6 +131,48 @@ or emit `PaymentFailed` and let the core listener release the reservation.
 `MarkOrderAsPaid::handle()` is idempotent and returns `false` when the order was
 already paid, which is what makes a replayed webhook a no-op rather than a double
 stock deduction.
+
+## Returning from a gateway without a session
+
+A customer who pays in a bank app or on a second device, or whose session cookie expired,
+comes back from the gateway with no session. `Core45\Payments\Support\OrderReturnReference`
+lets the host still find the order. The reference is the order uuid plus an HMAC-SHA256 of it
+(keyed with `app.key`), carried as the `order` and `order_signature` query parameters:
+
+- `appendTo(string $url, Order $order)` appends the reference to a URL, keeping an existing
+  query string.
+- `localizedRoute(string $routeName, Order $order)` builds a named route's URL with the
+  reference, in the language the order was placed in (`$order->locale`, when it is one of
+  LaravelLocalization's supported locales).
+- `resolve(Request $request)` returns the order a valid reference points to, or `null` when
+  the signature is missing, malformed or wrong.
+
+Only the uuid is signed, not the whole URL, so the reference survives the query parameters a
+gateway appends and the locale redirects of a localized route group. The signature stops a
+hand-written URL from driving the success flow of someone else's order.
+
+Host duty: the checkout success and failed actions should try the session lookup first, then
+`OrderReturnReference::resolve($request)`, and redirect to the homepage only when both fail.
+Gateway packages put the reference on their browser return URLs; a gateway that identifies
+returning customers by a private token overrides `resolveOrderFromReturn(Request): ?Order`
+instead.
+
+## Refunds
+
+A gateway that can refund through its API implements `RefundablePaymentMethodInterface`
+(`refund(Order, int $amount)` in minor units, throwing on gateway failure; `canRefund(Order)`).
+`Filament\Actions\RefundOrderAction::make()` is then available on an order record. It is
+visible only when the order's own method implements the contract and reports the order
+refundable, requires the order policy's `update` ability, and caps the amount at the order
+total. A gateway without refund support never shows the button.
+
+## Stock handling by payment type (host duty)
+
+The package's `MarkOrderAsPaid` / `ReleaseOrderStock` assume the checkout reserves stock for
+online methods (`stock_reserved_at`) and settles it on payment (`stock_confirmed_at`). What the
+host does for offline methods (`isOnline() === false`) is its own policy: a typical choice is to
+deduct stock immediately at checkout and set `stock_confirmed_at`, so a reservation-expiry job
+(`stock_reserved_at` set, `stock_confirmed_at` null) never touches those orders.
 
 ## Admin UI
 
