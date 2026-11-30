@@ -113,6 +113,20 @@ Host config overrides package defaults **per key**. Setting
 `config('payment-methods.methods.12.active') = false` disables the gateway without
 restating `class`, `show_on_frontend` or `pos`.
 
+### Routes and middleware
+
+Load the package's routes unconditionally with `loadRoutesFrom()`. Gating a webhook route
+on a config flag means `route:cache` omits it once the flag is flipped on, and the gateway
+then initiates payments it can never confirm. Gate the method through the registry's
+`active` flag instead.
+
+`loadRoutesFrom()` registers routes with no middleware group at all, so:
+
+- a webhook needs no CSRF exemption and no `api/` prefix, because it never reaches the
+  CSRF middleware;
+- anything the customer's browser touches (return pages, selection pages) must opt into
+  the `web` group explicitly, or it silently loses the session and the CSRF token.
+
 An absent package is a silently absent method: the registry guards every class with
 `class_exists()`, so a per-client build that excludes a package still boots.
 
@@ -126,7 +140,17 @@ app(MarkOrderAsPaid::class)->handle($order, 'ingpay', [
 ]);
 ```
 
-or emit `PaymentFailed` and let the core listener release the reservation.
+or emit `PaymentFailed($order, 'ingpay', $reason)` and let the core listener release
+the reservation.
+
+`MarkOrderAsPaid::handle()` is the single implementation of "this order is paid": it
+records the gateway name and the optional `payment_gateway_order_id`,
+`payment_gateway_method_id` and `payment_gateway_statement` keys of the third argument,
+merges an optional `data` array into the order's `data` column, deducts the order's
+reserved stock, sets the order status, and emits `PaymentConfirmed` after the transaction
+commits (which is what sends the payment-received notifications). It takes a row lock on
+the order, so two concurrent notifications cannot both confirm it. Pass bookkeeping
+through the third argument: unsaved changes on the model you hand in are discarded.
 
 `MarkOrderAsPaid::handle()` is idempotent and returns `false` when the order was
 already paid, which is what makes a replayed webhook a no-op rather than a double
