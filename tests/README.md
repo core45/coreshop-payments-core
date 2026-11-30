@@ -19,5 +19,5 @@ real stock service and the real registry, which is where the bugs actually are.
 
 The cost is honest and worth stating: this package cannot currently be tested from a
 clean checkout of its own repository. When the packages are split into real repos
-(Phase 4), each will need either a dev-dependency on the host application or a small
+(when they become standalone repositories), each will need either a dev-dependency on the host application or a small
 kernel stub package, and this directory is where that suite would go.

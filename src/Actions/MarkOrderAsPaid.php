@@ -15,9 +15,8 @@ use Illuminate\Support\Facades\DB;
  * The single implementation of "this order has been paid".
  *
  * Before this existed, six gateway callbacks each carried their own copy of this
- * logic and the copies disagreed — see the parent plan §1.4. Consolidating them is
- * therefore a behaviour decision, not a deduplication. The decisions taken, all
- * recorded in Phase 1 §4.3:
+ * logic and the copies disagreed. Consolidating them is therefore a behaviour
+ * decision, not a deduplication. The decisions taken:
  *
  * (a) Notifications are sent for EVERY gateway. Previously only P24, PayPal and
  *     RedSys sent them; Stripe-async and TubaPay orders were silent. There is
@@ -32,7 +31,7 @@ use Illuminate\Support\Facades\DB;
  * (c) TubaPay orders now deduct stock. The TubaPay listener previously set `paid`
  *     and `status_id` only, so a BNPL sale left its reservation held forever.
  *
- * A fourth consequence, which follows from the plan's step 5 rather than from an
+ * A fourth consequence, which follows from marking the order paid rather than from an
  * explicit decision: P24, PayPal and RedSys orders now get a status of PROCESSING
  * (or COMPLETED when nothing physical is being shipped). Those three callbacks
  * previously left status_id untouched.

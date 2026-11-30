@@ -185,7 +185,9 @@ instead.
 
 A gateway that can refund through its API implements `RefundablePaymentMethodInterface`
 (`refund(Order, int $amount)` in minor units, throwing on gateway failure; `canRefund(Order)`).
-`Filament\Actions\RefundOrderAction::make()` is then available on an order record. It is
+`Filament\Actions\RefundOrderAction::make()` is then available to the host. **Host duty:** the host
+must attach it to its order record page; implementing the interface alone does not show a button.
+Once attached it is
 visible only when the order's own method implements the contract and reports the order
 refundable, requires the order policy's `update` ability, and caps the amount at the order
 total. A gateway without refund support never shows the button.
