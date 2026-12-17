@@ -8,6 +8,10 @@ The behaviour tests for this package live in the **host** suite, not here:
   idempotency, the status decision, and the events
 - `tests/Feature/Payments/*CallbackTest.php` — the gateway callbacks that route
   through this package
+- `tests/Feature/Payments/FulfilmentLinesTest.php` (kept in this directory) — which
+  order lines take stock: the host's `itemsRequiringPhysicalFulfilment()` when its
+  Order defines one (gift vouchers), every normal product line otherwise. Copy it into
+  the host's `tests/Feature/Payments`; the gift cases skip in a shop without gifts
 
 ## Why not Testbench here
 

@@ -9,6 +9,7 @@ use App\Models\Order;
 use App\Models\Product;
 use App\Services\StockService;
 use Core45\Payments\Events\PaymentConfirmed;
+use Core45\Payments\Support\FulfilmentLines;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -74,11 +75,11 @@ final class MarkOrderAsPaid
             //
             // This discards anything the caller assigned to $order and did not save.
             // That is deliberate: callers must pass state through $gatewayData, which is
-            // what all six of them do today — P24 saves its bookkeeping before calling,
-            // and RedSys' in-memory writes are on the decline and cancel paths that never
-            // reach here. Merging $order->getDirty() back in does not work, because
-            // `sync: true` immediately marks the merged values as original and save()
-            // then writes nothing.
+            // what all six of them do today — P24 passes its bookkeeping in $gatewayData
+            // and writes nothing before calling, and RedSys' in-memory writes are on the
+            // decline and cancel paths that never reach here. Merging $order->getDirty()
+            // back in does not work, because `sync: true` immediately marks the merged
+            // values as original and save() then writes nothing.
             $order->setRawAttributes($locked->getAttributes(), sync: true);
 
             return $this->confirm($order, $gateway, $gatewayData);
@@ -121,7 +122,7 @@ final class MarkOrderAsPaid
 
         $this->deductStock($order);
 
-        $order->status_id = $this->hasPhysicalItems($order)
+        $order->status_id = FulfilmentLines::hasPhysicalLines($order)
             ? OrderStatus::PROCESSING
             : OrderStatus::COMPLETED;
 
@@ -142,29 +143,22 @@ final class MarkOrderAsPaid
             return;
         }
 
-        foreach ($order->normalItems as $item) {
-            if ($item->itemable_type !== Product::class) {
-                continue;
-            }
-
-            $product = Product::query()->whereKey($item->itemable_id)->first();
+        // Only the lines that take stock: a gift purchase line is deducted by the recipient's
+        // redemption order, not here. See FulfilmentLines.
+        foreach (FulfilmentLines::stockLines($order) as $item) {
+            $product = Product::query()->whereKey($item->getAttribute('itemable_id'))->first();
 
             if (!$product) {
                 continue;
             }
 
             if ($this->stockService->isReservationEnabled()) {
-                $this->stockService->deductStock($product, $item->quantity);
+                $this->stockService->deductStock($product, (int) $item->getAttribute('quantity'));
             } else {
-                $this->stockService->deductStockImmediately($product, $item->quantity);
+                $this->stockService->deductStockImmediately($product, (int) $item->getAttribute('quantity'));
             }
         }
 
         $order->stock_confirmed_at = now();
-    }
-
-    private function hasPhysicalItems(Order $order): bool
-    {
-        return $order->normalItems()->where('is_virtual', false)->exists();
     }
 }

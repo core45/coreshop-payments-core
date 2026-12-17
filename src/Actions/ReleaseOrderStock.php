@@ -7,6 +7,7 @@ namespace Core45\Payments\Actions;
 use App\Models\Order;
 use App\Models\Product;
 use App\Services\StockService;
+use Core45\Payments\Support\FulfilmentLines;
 
 /**
  * Give an order's held stock reservation back.
@@ -33,15 +34,12 @@ final class ReleaseOrderStock
             return false;
         }
 
-        foreach ($order->normalItems as $item) {
-            if ($item->itemable_type !== Product::class) {
-                continue;
-            }
-
-            $product = Product::query()->whereKey($item->itemable_id)->first();
+        // The same lines MarkOrderAsPaid deducts: a gift purchase line never reserved stock.
+        foreach (FulfilmentLines::stockLines($order) as $item) {
+            $product = Product::query()->whereKey($item->getAttribute('itemable_id'))->first();
 
             if ($product) {
-                $this->stockService->releaseStock($product, $item->quantity);
+                $this->stockService->releaseStock($product, (int) $item->getAttribute('quantity'));
             }
         }
 
