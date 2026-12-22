@@ -71,7 +71,7 @@ host application:
 | `Contracts\RefundablePaymentMethodInterface` | Optional; drives the shared Filament refund action |
 | `AbstractPaymentMethod` | Gateway-agnostic base class. Imports no payment SDK |
 | `PaymentMethodRegistry` | Lookup and filtering, plus `extend()` for package registration |
-| `Enums\PaymentMethodId` | The central integer-ID registry. Next free ID: 14. Ids are persisted in `orders.payment_method_id`: never renumber or reuse one |
+| `Enums\PaymentMethodId` | The central integer-ID registry. Next free ID: 15. Ids are persisted in `orders.payment_method_id`: never renumber or reuse one |
 | `Support\OrderReturnReference` | Signed order reference for gateway return URLs (see below) |
 | `Events\{PaymentInitiated,PaymentConfirmed,PaymentFailed}` | The gateway lifecycle |
 | `Actions\MarkOrderAsPaid` | The single "this order is paid" implementation |
