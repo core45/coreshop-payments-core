@@ -44,8 +44,11 @@ host application:
   `AbstractPaymentMethod::supportsCurrency()`.
 - **`App\Services\StockService`** with `isReservationEnabled()`, `deductStock()`,
   `deductStockImmediately()` and `releaseStock()` (host path `app/Services/StockService.php`).
-- **`App\Enums\OrderStatus`** with `PROCESSING` and `COMPLETED` cases — `MarkOrderAsPaid`
-  sets one of the two depending on whether the order has physical items.
+- **`App\Enums\OrderStatus`**, an integer-backed enum that `status_id` is cast to, with
+  `PROCESSING`, `COMPLETED`, `CANCELLED` and `REFUNDED` cases — `MarkOrderAsPaid` sets one of
+  the first two depending on whether the order has physical items, and reads the last two to
+  recognise a late payment. A `NEEDS_REVIEW` case is optional but recommended: see
+  [Late payments](#late-payments).
 - **`App\Models\Product`** — `MarkOrderAsPaid`/`ReleaseOrderStock` load it by
   `itemable_id` to pass to `StockService`.
 - **`config/payment-methods.php`** in the host. Host entries under
@@ -74,9 +77,11 @@ host application:
 | `PaymentMethodRegistry` | Lookup and filtering, plus `extend()` for package registration |
 | `Enums\PaymentMethodId` | The central integer-ID registry. Next free ID: 15. Ids are persisted in `orders.payment_method_id`: never renumber or reuse one |
 | `Support\OrderReturnReference` | Signed order reference for gateway return URLs (see below) |
-| `Events\{PaymentInitiated,PaymentConfirmed,PaymentFailed}` | The gateway lifecycle |
+| `Events\{PaymentInitiated,PaymentConfirmed,PaymentHeldForReview,PaymentFailed}` | The gateway lifecycle |
 | `Actions\MarkOrderAsPaid` | The single "this order is paid" implementation |
 | `Actions\ReleaseOrderStock` | Its mirror for the failure path |
+| `Support\LatePaymentDetector` | Decides whether a payment is too late to fulfil its order |
+| `Enums\LatePaymentReason` | Why a payment was late, and what is stored on the order |
 | `Filament\PaymentsCorePlugin` | Self-registering admin surface |
 
 ## Registering a gateway from a package
@@ -156,6 +161,52 @@ through the third argument: unsaved changes on the model you hand in are discard
 `MarkOrderAsPaid::handle()` is idempotent and returns `false` when the order was
 already paid, which is what makes a replayed webhook a no-op rather than a double
 stock deduction.
+
+`ReleaseOrderStock` takes the same lock and leaves a paid order alone, so a failure notice for
+one payment attempt cannot free the stock of an order that another attempt has paid.
+
+### Late payments
+
+Since 1.4.0. A payment is late when its order is still unpaid and one of these is true:
+
+| Stored reason | `Enums\LatePaymentReason` | Condition |
+|---|---|---|
+| `order_cancelled` | `OrderCancelled` | The order was cancelled |
+| `order_refunded` | `OrderRefunded` | The order was refunded |
+| `stock_reservation_released` | `StockReservationReleased` | Stock reservations are enabled, `stock_reserved_at` and `stock_confirmed_at` are both empty, and at least one line takes stock |
+
+An order with only virtual products, or products without `stock_care`, is never late because of
+its reservation. An order that never had one, for example an order made by staff, is.
+
+`MarkOrderAsPaid::handle()` records a late payment and returns `true`, but it holds the order:
+
+- `paid` is true, the gateway data is stored and the status is `OrderStatus::NEEDS_REVIEW`.
+- No stock moves, and `stock_reserved_at` and `stock_confirmed_at` stay as they were.
+- It emits `PaymentHeldForReview` (`order`, `gateway`, `reason`, `payload`) instead of
+  `PaymentConfirmed`, also after the commit. No payment-received notification is sent.
+- It stores this in the order's `data` column under `payment_review`:
+
+| Key | Value |
+|---|---|
+| `reason` | A stored reason from the table above |
+| `gateway` | The gateway name passed to `handle()` |
+| `previous_status` | The integer status before the hold, or null |
+| `held_at` | ISO 8601 time |
+
+A gateway package can read `LatePaymentReason::recordedOn($order)` after `handle()` returned
+`true`, for its own log. The entry stays after staff decide, as an audit trail, so check the
+order's status to know whether the order is still held.
+
+**Host duty.** Add `case NEEDS_REVIEW` to `App\Enums\OrderStatus`, listen to
+`PaymentHeldForReview` to tell staff and the customer, and give staff a way to accept the order
+(deduct the stock, then set the status) or to refuse it (release a live reservation, then
+refund). Do not add the case without them: orders would be held and nobody would know.
+
+Without the case, a late payment is confirmed as it was before 1.4.0, and an error is logged.
+
+A job that releases expired reservations must lock the order row, check again that the order is
+unpaid, and change the stock and `stock_reserved_at` in one transaction. Otherwise a payment
+that arrives in the middle looks on time although its stock is already gone.
 
 ## Returning from a gateway without a session
 

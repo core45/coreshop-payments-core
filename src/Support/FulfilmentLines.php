@@ -30,6 +30,9 @@ final class FulfilmentLines
     /**
      * The product lines whose stock is reserved, deducted and released.
      *
+     * In product order, so that two payments or releases running at once lock the products in
+     * the same order and cannot block each other.
+     *
      * @return Collection<int, Model>
      */
     public static function stockLines(Model $order): Collection
@@ -39,7 +42,10 @@ final class FulfilmentLines
             ? $order->getRelationValue(self::HOST_RELATION)
             : $order->getRelationValue('normalItems');
 
-        return $lines->filter(fn (Model $line): bool => $line->getAttribute('itemable_type') === Product::class)->values();
+        return $lines
+            ->filter(fn (Model $line): bool => $line->getAttribute('itemable_type') === Product::class)
+            ->sortBy(fn (Model $line): int => (int) $line->getAttribute('itemable_id'))
+            ->values();
     }
 
     /**

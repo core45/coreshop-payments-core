@@ -12,8 +12,10 @@ use Illuminate\Queue\SerializesModels;
  * A gateway has confirmed payment for an order.
  *
  * Emitted by MarkOrderAsPaid on the success path only, and only once per order —
- * a replayed webhook does not re-emit it. Gateway packages may listen for their own
- * bookkeeping; the core listener dispatches the configured notification jobs.
+ * a replayed webhook does not re-emit it. A payment that came too late to fulfil the order
+ * emits PaymentHeldForReview instead, so this event always means "go ahead". Gateway
+ * packages may listen for their own bookkeeping; the core listener dispatches the
+ * configured notification jobs.
  */
 final class PaymentConfirmed
 {
