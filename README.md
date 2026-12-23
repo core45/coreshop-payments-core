@@ -22,6 +22,7 @@ reads none. Its keys:
 |---|---|---|
 | `order_model` | `App\Models\Order::class` | The order class the package looks up (lookups only; public method signatures still type-hint the concrete class) |
 | `panel_id` | `'admin'` | The Filament panel `PaymentsCorePlugin` attaches to |
+| `navigation_group` | `null` | Menu group of the Payment Methods page: a label, the key of a group registered on the panel, or an enum case. `null` shows the page outside any group |
 | `notify_jobs` | `OrderPaymentReceivedUserNotifyJob`, `OrderPaymentReceivedAdminNotifyJob` | Dispatched by `HandlePaymentConfirmed` on every successful payment |
 | `routes` | `front.page.welcome`, `front.checkout.payment.success`, `front.checkout.payment.failed` | Route names the shared code redirects to |
 
