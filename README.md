@@ -77,7 +77,7 @@ host application:
 | `PaymentMethodRegistry` | Lookup and filtering, plus `extend()` for package registration |
 | `Enums\PaymentMethodId` | The central integer-ID registry. Next free ID: 15. Ids are persisted in `orders.payment_method_id`: never renumber or reuse one |
 | `Support\OrderReturnReference` | Signed order reference for gateway return URLs (see below) |
-| `Events\{PaymentInitiated,PaymentConfirmed,PaymentHeldForReview,PaymentFailed}` | The gateway lifecycle |
+| `Events\{PaymentInitiated,PaymentConfirmed,PaymentHeldForReview,PaymentFailed,PaymentRefunded}` | The gateway lifecycle |
 | `Actions\MarkOrderAsPaid` | The single "this order is paid" implementation |
 | `Actions\ReleaseOrderStock` | Its mirror for the failure path |
 | `Support\LatePaymentDetector` | Decides whether a payment is too late to fulfil its order |
@@ -243,6 +243,11 @@ Once attached it is
 visible only when the order's own method implements the contract and reports the order
 refundable, requires the order policy's `update` ability, and caps the amount at the order
 total. A gateway without refund support never shows the button.
+
+Since 1.4.0 a `refund()` that returns `false` is shown as failed, and the action emits `Events\PaymentRefunded`
+(`order`, `gateway`, `amount`) after a refund that the gateway accepted. Listen to it to record the refund: the package
+stores nothing, and not every gateway refuses a second full refund. A listener that fails is reported, and staff still
+read that the refund was sent.
 
 ## Subscriptions
 

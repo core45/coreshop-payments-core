@@ -6,6 +6,7 @@ namespace Core45\Payments\Filament\Actions;
 
 use App\Models\Order;
 use Core45\Payments\Contracts\RefundablePaymentMethodInterface;
+use Core45\Payments\Events\PaymentRefunded;
 use Core45\Payments\PaymentMethodRegistry;
 use Filament\Actions\Action;
 use Filament\Forms\Components\TextInput;
@@ -60,26 +61,43 @@ final class RefundOrderAction
                     return;
                 }
 
-                try {
-                    $method->refund($record, (int) $data['amount']);
+                $amount = (int) $data['amount'];
+                $failure = null;
 
-                    Notification::make()
-                        ->title(__('payments-core::messages.refund.succeeded'))
-                        ->success()
-                        ->send();
+                try {
+                    $isRefunded = $method->refund($record, $amount);
                 } catch (\Throwable $e) {
+                    $isRefunded = false;
+                    $failure = $e->getMessage();
+                }
+
+                if (!$isRefunded) {
                     Log::error('payments-core: refund failed', [
                         'order' => $record->uuid,
                         'gateway' => $method->getName(),
-                        'message' => $e->getMessage(),
+                        'message' => $failure ?? 'refund() returned false',
                     ]);
 
                     Notification::make()
                         ->title(__('payments-core::messages.refund.failed'))
-                        ->body($e->getMessage())
+                        ->body($failure)
                         ->danger()
                         ->send();
+
+                    return;
                 }
+
+                // The money is on its way. A listener that fails must not make staff send it again.
+                try {
+                    PaymentRefunded::dispatch($record, $method->getName(), $amount);
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+
+                Notification::make()
+                    ->title(__('payments-core::messages.refund.succeeded'))
+                    ->success()
+                    ->send();
             });
     }
 
