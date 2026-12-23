@@ -19,7 +19,9 @@ final readonly class SubscriptionPaymentReceived
     /**
      * @param  string  $subscriptionId  The provider's own subscription ID
      * @param  string  $paymentId  The provider's own payment ID
-     * @param  int  $amount  In minor units
+     * @param  int  $amount  What was collected, in minor units
+     * @param  int|null  $total  What the bill came to, in minor units, when the customer's credit at the provider paid
+     *                           a part or all of it. Null when it is the same as the amount
      */
     public function __construct(
         public string $provider,
@@ -28,5 +30,15 @@ final readonly class SubscriptionPaymentReceived
         public int $amount,
         public string $currency,
         public ?CarbonImmutable $periodEnd,
+        public ?int $total = null,
     ) {}
+
+    /**
+     * Whether the customer has paid for the period, now or earlier through credit. A bill of zero, as for a trial,
+     * does not count.
+     */
+    public function settlesPeriod(): bool
+    {
+        return ($this->total ?? $this->amount) > 0;
+    }
 }

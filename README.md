@@ -250,12 +250,15 @@ Use `get()` for existing subscriptions, so they keep working when new sign-ups a
 
 | Event | Properties |
 |---|---|
-| `Events\SubscriptionPaymentReceived` | `provider`, `subscriptionId`, `paymentId`, `amount` (minor units), `currency`, `periodEnd` (nullable) |
+| `Events\SubscriptionPaymentReceived` | `provider`, `subscriptionId`, `paymentId`, `amount` (minor units), `currency`, `periodEnd` (nullable), `total` (nullable, minor units) |
 | `Events\SubscriptionPaymentFailed` | `provider`, `subscriptionId`, `paymentId` (nullable) |
 | `Events\SubscriptionPaymentRefunded` | `provider`, `paymentId`, `subscriptionId` (nullable) |
 | `Events\SubscriptionStatusChanged` | `provider`, `subscriptionId`, `status`, `endsAt` (nullable) |
 
 `subscriptionId` and `paymentId` are the provider's own IDs.
+
+`amount` is what was collected. Pass `total`, the amount of the bill, when the customer's credit at the provider can pay
+a part or all of it: `amount` is then 0 although the period is paid. `settlesPeriod()` answers that question.
 
 - Dispatch and listen **synchronously** (no queued listeners), so a failure reaches the webhook response and the
   provider sends the event again. Listeners must therefore be safe to repeat.
