@@ -17,10 +17,11 @@ use Mcamara\LaravelLocalization\Facades\LaravelLocalization;
  * this reference in its browser return URL, and the return handlers forward it to the
  * checkout success/failed pages.
  *
- * The reference is the order uuid plus an HMAC of it. The uuid alone already opens the
- * public order page, but the signature keeps a hand-written URL from driving the checkout
- * success flow for an arbitrary order. It signs only the uuid, not the whole URL, so it
- * survives the query parameters gateways append and the locale redirects of the
+ * The reference is the order uuid plus an HMAC of it. The uuid is printed and shared, so
+ * it proves nothing; the signature proves that the shop gave this link to the customer, and
+ * a host may show the customer's data for it. So never sign the reference of an order that
+ * was found only by a uuid from the request. It signs only the uuid, not the whole URL, so
+ * it survives the query parameters gateways append and the locale redirects of the
  * localized route group.
  */
 final class OrderReturnReference
