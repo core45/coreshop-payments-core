@@ -17,9 +17,12 @@ final readonly class SubscriptionPaymentRefunded
 
     /**
      * @param  string  $paymentId  The provider's own payment ID
+     * @param  string|null  $subscriptionId  The provider's own subscription ID, when known. The host then fails on a
+     *                                       refund that arrives before its payment, so the provider sends it again
      */
     public function __construct(
         public string $provider,
         public string $paymentId,
+        public ?string $subscriptionId = null,
     ) {}
 }

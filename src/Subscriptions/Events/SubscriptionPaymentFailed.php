@@ -17,9 +17,12 @@ final readonly class SubscriptionPaymentFailed
 
     /**
      * @param  string  $subscriptionId  The provider's own subscription ID
+     * @param  string|null  $paymentId  The ID a successful payment of the same bill has, when the provider knows it.
+     *                                  The host then ignores a failure that arrives after that payment
      */
     public function __construct(
         public string $provider,
         public string $subscriptionId,
+        public ?string $paymentId = null,
     ) {}
 }

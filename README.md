@@ -211,6 +211,10 @@ The host must have `App\Models\User`, `Product`, `ProductSubscriptionPrice` and 
   `subscriptionId` and `paymentId` are the provider's own IDs, `amount` is in minor units, and
   `status` is an `Enums\SubscriptionStatus`. Dispatch and listen synchronously (no queued
   listeners), so a failure reaches the webhook response and the provider retries.
+  Two IDs are optional; pass them when you know them. `SubscriptionPaymentFailed::$paymentId` lets
+  the host ignore a failure that arrives after the same bill was paid.
+  `SubscriptionPaymentRefunded::$subscriptionId` lets the host refuse a refund that arrives before
+  its payment, so the provider sends it again.
 
 ## Stock handling by payment type (host duty)
 
