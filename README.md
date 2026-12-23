@@ -82,6 +82,7 @@ host application:
 | `Actions\ReleaseOrderStock` | Its mirror for the failure path |
 | `Support\LatePaymentDetector` | Decides whether a payment is too late to fulfil its order |
 | `Enums\LatePaymentReason` | Why a payment was late, and what is stored on the order |
+| `Support\PaymentDecisionLock` | One refund or staff decision per order at a time (see Refunds) |
 | `Filament\PaymentsCorePlugin` | Self-registering admin surface |
 
 ## Registering a gateway from a package
@@ -244,10 +245,20 @@ visible only when the order's own method implements the contract and reports the
 refundable, requires the order policy's `update` ability, and caps the amount at the order
 total. A gateway without refund support never shows the button.
 
-Since 1.4.0 a `refund()` that returns `false` is shown as failed, and the action emits `Events\PaymentRefunded`
-(`order`, `gateway`, `amount`) after a refund that the gateway accepted. Listen to it to record the refund: the package
-stores nothing, and not every gateway refuses a second full refund. A listener that fails is reported, and staff still
-read that the refund was sent.
+Since 1.4.0:
+
+- A `refund()` that returns `false` is shown as failed.
+- The action emits `Events\PaymentRefunded` (`order`, `gateway`, `amount`) after a refund that the gateway accepted.
+  Listen to it to record the refund: the package stores nothing, and not every gateway refuses a second full refund. When
+  a listener fails, staff read that the refund was sent and must not be sent again. The exception is reported, and a
+  critical log entry names the order, the gateway and the amount.
+- Pass the host's own rule as `RefundOrderAction::make(isAllowed: fn (Order $order): bool => ...)`, for example "no full
+  refund is recorded". The action checks it, `paid`, `canRefund()` and any `hidden()` of the host again on the stored
+  order just before it sends the money.
+- The action holds `Support\PaymentDecisionLock` of the order, so two members of staff cannot send a refund at the same
+  time. **Host duty:** code of the host that refunds or accepts a paid order must run in `PaymentDecisionLock::run()` too.
+  The lock lasts 600 seconds at most and uses the default cache store, which all servers must share. Keep the timeout of
+  a gateway at 100 seconds or less. `refund()` must not take this lock itself.
 
 ## Subscriptions
 

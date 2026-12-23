@@ -10,7 +10,8 @@ The behaviour tests for this package live in the **host** suite, not here:
   cancelled, refunded or lost its reservation: the hold, the stored data, the event, every
   gateway, and a host without the `NEEDS_REVIEW` status
 - `tests/Feature/Payments/RefundOrderActionTest.php` — the shared refund action: a refund that was
-  accepted, refused or answered with `false`, the event, and a listener that fails
+  accepted, refused or answered with `false`, the event, a listener that fails, and two members of
+  staff who refund the same order
 - `tests/Feature/Payments/*CallbackTest.php` — the gateway callbacks that route
   through this package
 - `tests/Feature/Payments/FulfilmentLinesTest.php` (kept in this directory) — which

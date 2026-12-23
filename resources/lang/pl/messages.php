@@ -29,7 +29,9 @@ return [
         'amount_help' => 'W najmniejszej jednostce waluty, na przykład 1000 dla 10,00.',
         'succeeded' => 'Zwrot został przekazany do bramki płatniczej.',
         'failed' => 'Bramka płatnicza odrzuciła zwrot.',
-        'unsupported' => 'Ta metoda płatności nie obsługuje zwrotów.',
+        'not_allowed' => 'Nic nie wysłano. Zwrot płatności za to zamówienie nie jest tu teraz możliwy. Odśwież stronę, aby zobaczyć, co się zmieniło.',
+        'busy' => 'Nic nie wysłano. To zamówienie jest właśnie akceptowane albo trwa zwrot płatności. Odczekaj chwilę i odśwież stronę.',
+        'sent_not_recorded' => 'Zwrot został wysłany, ale sklep nie zdołał go w pełni zapisać. Nie wysyłaj go ponownie. Skontaktuj się z administratorem.',
     ],
 
     'payment_error' => [

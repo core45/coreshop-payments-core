@@ -29,7 +29,9 @@ return [
         'amount_help' => 'In the smallest currency unit, for example 1000 for 10,00.',
         'succeeded' => 'Refund submitted to the payment gateway.',
         'failed' => 'The payment gateway rejected the refund.',
-        'unsupported' => 'This payment method does not support refunds.',
+        'not_allowed' => 'Nothing was sent. This order cannot be refunded here now. Reload the page to see what changed.',
+        'busy' => 'Nothing was sent. This order is being accepted or refunded right now. Wait a moment, then reload the page.',
+        'sent_not_recorded' => 'The refund was sent, but the shop could not finish recording it. Do not send it again. Contact the administrator.',
     ],
 
     'payment_error' => [
