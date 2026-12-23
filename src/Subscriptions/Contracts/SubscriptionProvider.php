@@ -15,8 +15,8 @@ use Illuminate\Http\Request;
 /**
  * A payment provider that sells product subscriptions.
  *
- * An action the provider does not support throws UnsupportedSubscriptionAction;
- * ask supports() first.
+ * Resume, pause and price changes are optional: ask supports() first, because an
+ * action the provider does not support throws UnsupportedSubscriptionAction.
  */
 interface SubscriptionProvider
 {
@@ -44,26 +44,36 @@ interface SubscriptionProvider
     public function confirmReturn(Request $request, User $user): ?Subscription;
 
     /**
-     * @throws UnsupportedSubscriptionAction
+     * Every provider supports this.
+     *
+     * @param  bool  $immediately  false keeps the subscription until the end of the paid period
      */
     public function cancel(Subscription $subscription, bool $immediately = false): void;
 
     /**
+     * Undo a cancellation that has not taken effect yet. Needs SubscriptionCapability::Resume.
+     *
      * @throws UnsupportedSubscriptionAction
      */
     public function resume(Subscription $subscription): void;
 
     /**
+     * Stop collecting payments. Needs SubscriptionCapability::Pause.
+     *
      * @throws UnsupportedSubscriptionAction
      */
     public function pause(Subscription $subscription): void;
 
     /**
+     * Collect payments again. Needs SubscriptionCapability::Pause.
+     *
      * @throws UnsupportedSubscriptionAction
      */
     public function unpause(Subscription $subscription): void;
 
     /**
+     * Needs SubscriptionCapability::ChangePrice.
+     *
      * @return string|null URL when the customer has to approve the change
      *
      * @throws UnsupportedSubscriptionAction
