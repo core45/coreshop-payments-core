@@ -31,6 +31,12 @@ return [
     'panel_id' => 'admin',
 
     /*
+    | Navigation group of the "Payment Methods" page: a label, the key of a group
+    | registered on the panel, or an enum case. null = no group.
+    */
+    'navigation_group' => null,
+
+    /*
     | Dispatched by HandlePaymentConfirmed on every successful payment, for every
     | gateway.
     */

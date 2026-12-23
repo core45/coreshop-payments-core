@@ -10,6 +10,7 @@ use Core45\Payments\Contracts\RefundablePaymentMethodInterface;
 use Core45\Payments\PaymentMethodRegistry;
 use Filament\Pages\Page;
 use Filament\Support\Icons\Heroicon;
+use UnitEnum;
 
 /**
  * Operator-facing answer to "why isn't payment method X showing at checkout?".
@@ -25,6 +26,13 @@ class PaymentMethodsOverview extends Page
     protected string $view = 'payments-core::filament.pages.payment-methods-overview';
 
     protected static ?int $navigationSort = 20;
+
+    public static function getNavigationGroup(): string|UnitEnum|null
+    {
+        $group = config('payments-core.navigation_group');
+
+        return $group instanceof UnitEnum || (is_string($group) && $group !== '') ? $group : null;
+    }
 
     public static function getNavigationLabel(): string
     {
