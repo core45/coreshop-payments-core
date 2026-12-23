@@ -195,26 +195,175 @@ total. A gateway without refund support never shows the button.
 
 ## Subscriptions
 
-`Core45\Payments\Subscriptions` makes product subscriptions provider-neutral. The package
-holds only the contract; each provider is implemented by the host or a gateway package.
-The host must have `App\Models\User`, `Product`, `ProductSubscriptionPrice` and `Subscription`.
+Since 1.3.0. `Core45\Payments\Subscriptions` makes product subscriptions provider-neutral. The package holds only the
+**contract** (the interface), the registry and the events. Each provider is implemented by the host or by a gateway
+package, for example `core45/coreshop-paypal`. The host creates orders, gives access and sends mails.
 
-- `Contracts\SubscriptionProvider`: what a provider implements. Optional features are declared
-  through `supports(Enums\SubscriptionCapability)`; an unsupported action throws
-  `UnsupportedSubscriptionAction`.
-- `SubscriptionProviderRegistry`: register from a service provider's `boot()` with
-  `extend('paypal', PayPalSubscriptionProvider::class)`. `get($key)` resolves the provider from the
-  container on first use and returns `null` for an unknown key. `available()` lists, by key, the
-  providers that accept new subscriptions.
-- `Events\SubscriptionPaymentReceived`, `SubscriptionPaymentFailed`,
-  `SubscriptionPaymentRefunded`, `SubscriptionStatusChanged`: what a provider reports to the host.
-  `subscriptionId` and `paymentId` are the provider's own IDs, `amount` is in minor units, and
-  `status` is an `Enums\SubscriptionStatus`. Dispatch and listen synchronously (no queued
-  listeners), so a failure reaches the webhook response and the provider retries.
-  Two IDs are optional; pass them when you know them. `SubscriptionPaymentFailed::$paymentId` lets
-  the host ignore a failure that arrives after the same bill was paid.
-  `SubscriptionPaymentRefunded::$subscriptionId` lets the host refuse a refund that arrives before
-  its payment, so the provider sends it again.
+The host must have `App\Models\User`, `Product`, `ProductSubscriptionPrice` and `Subscription`, because the contract
+uses these types.
+
+### The contract: `Contracts\SubscriptionProvider`
+
+| Method | Meaning |
+|---|---|
+| `key()`, `label()` | Stable identifier such as `paypal`, and the name shown to people |
+| `acceptsNewSubscriptions()` | Switched on and fully configured |
+| `supports(SubscriptionCapability)` | Which optional features work |
+| `startCheckout(User, Product, ProductSubscriptionPrice): string` | URL to send the customer to |
+| `confirmReturn(Request, User): ?Subscription` | The customer came back. `null` if not completed or not theirs |
+| `cancel(Subscription, bool $immediately = false)` | Always supported. `false` keeps the paid period |
+| `resume(Subscription)` | Undo a cancellation that has not taken effect. Needs `Resume` |
+| `pause(Subscription)`, `unpause(Subscription)` | Need `Pause` |
+| `changePrice(Subscription, ProductSubscriptionPrice): ?string` | Needs `ChangePrice`. Returns a URL when the customer must approve or confirm |
+| `syncPrices(Product)`, `archivePrices(Product)` | Put the product's prices on sale at the provider, or take them off |
+
+### Capabilities: `Enums\SubscriptionCapability`
+
+| Case | The host may |
+|---|---|
+| `Resume` | Call `resume()` |
+| `Pause` | Call `pause()` and `unpause()` |
+| `ChangePrice` | Call `changePrice()` |
+| `Refund` | Offer a refund. The contract has no refund method; the host implements it |
+| `UpdatePaymentMethod` | Let the customer manage the payment method in the shop |
+
+Ask `supports()` first. A provider throws `UnsupportedSubscriptionAction` for an action it does not support.
+
+### Statuses: `Enums\SubscriptionStatus`
+
+`Pending`, `Trialing`, `Active`, `PastDue`, `Paused`, `Canceled` (stored as `pending`, `trialing`, `active`, `past_due`,
+`paused`, `canceled`). The host decides which of them gives access.
+
+### Registry: `SubscriptionProviderRegistry`
+
+Register from a service provider's **`boot()`**, never `register()`, for the reason given above for payment methods.
+
+| Method | Result |
+|---|---|
+| `extend($key, $class)` | Registers a provider |
+| `get($key)` | The provider, built by the container on first use, or `null` |
+| `available()` | By key, the providers that accept new subscriptions |
+
+Use `get()` for existing subscriptions, so they keep working when new sign-ups are off.
+
+### Events
+
+| Event | Properties |
+|---|---|
+| `Events\SubscriptionPaymentReceived` | `provider`, `subscriptionId`, `paymentId`, `amount` (minor units), `currency`, `periodEnd` (nullable) |
+| `Events\SubscriptionPaymentFailed` | `provider`, `subscriptionId`, `paymentId` (nullable) |
+| `Events\SubscriptionPaymentRefunded` | `provider`, `paymentId`, `subscriptionId` (nullable) |
+| `Events\SubscriptionStatusChanged` | `provider`, `subscriptionId`, `status`, `endsAt` (nullable) |
+
+`subscriptionId` and `paymentId` are the provider's own IDs.
+
+- Dispatch and listen **synchronously** (no queued listeners), so a failure reaches the webhook response and the
+  provider sends the event again. Listeners must therefore be safe to repeat.
+- Store the local subscription row before you send a payment event.
+- Pass `paymentId` on a failure when you know it: the host can ignore a failure that arrives after the bill was paid.
+- Pass `subscriptionId` on a refund when you know it: the host can refuse a refund that arrives before its payment.
+
+### Example provider
+
+A provider without optional features. `ExampleClient` stands for your API client.
+
+```php
+use App\Models\Product;
+use App\Models\ProductSubscriptionPrice;
+use App\Models\Subscription;
+use App\Models\User;
+use Core45\Payments\Subscriptions\Contracts\SubscriptionProvider;
+use Core45\Payments\Subscriptions\Enums\SubscriptionCapability;
+use Core45\Payments\Subscriptions\UnsupportedSubscriptionAction;
+use Illuminate\Http\Request;
+
+final class ExampleSubscriptionProvider implements SubscriptionProvider
+{
+    public function __construct(private ExampleClient $client) {}
+
+    public function key(): string
+    {
+        return 'example';
+    }
+
+    public function label(): string
+    {
+        return 'Example';
+    }
+
+    public function acceptsNewSubscriptions(): bool
+    {
+        return (bool) config('example.subscriptions') && filled(config('example.secret'));
+    }
+
+    public function supports(SubscriptionCapability $capability): bool
+    {
+        return false;
+    }
+
+    public function startCheckout(User $user, Product $product, ProductSubscriptionPrice $price): string
+    {
+        return $this->client->checkoutUrl(
+            $price,
+            returnUrl: route('front.subscription.success', ['provider' => $this->key()]),
+        );
+    }
+
+    public function confirmReturn(Request $request, User $user): ?Subscription
+    {
+        $subscription = Subscription::query()
+            ->where('provider', $this->key())
+            ->where('provider_id', $request->query('id'))
+            ->where('user_id', $user->id)
+            ->first();
+
+        return $subscription !== null && $this->client->isActive($subscription->provider_id)
+            ? $subscription
+            : null;
+    }
+
+    public function cancel(Subscription $subscription, bool $immediately = false): void
+    {
+        $this->client->cancel($subscription->provider_id, $immediately);
+        // Then write the new status and end date to the row.
+    }
+
+    public function resume(Subscription $subscription): void
+    {
+        throw new UnsupportedSubscriptionAction('Example cannot resume.');
+    }
+
+    public function pause(Subscription $subscription): void
+    {
+        throw new UnsupportedSubscriptionAction('Example cannot pause.');
+    }
+
+    public function unpause(Subscription $subscription): void
+    {
+        throw new UnsupportedSubscriptionAction('Example cannot pause.');
+    }
+
+    public function changePrice(Subscription $subscription, ProductSubscriptionPrice $price): ?string
+    {
+        throw new UnsupportedSubscriptionAction('Example cannot change the price.');
+    }
+
+    public function syncPrices(Product $product): void {}
+
+    public function archivePrices(Product $product): void {}
+}
+```
+
+```php
+// In your service provider
+public function boot(): void
+{
+    $this->app->make(SubscriptionProviderRegistry::class)
+        ->extend('example', ExampleSubscriptionProvider::class);
+}
+```
+
+This `startCheckout()` creates no row. Your webhook or return page must store the row before the first payment event.
 
 ## Stock handling by payment type (host duty)
 
