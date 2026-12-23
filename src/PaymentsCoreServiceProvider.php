@@ -9,6 +9,7 @@ use Core45\Payments\Events\PaymentFailed;
 use Core45\Payments\Filament\PaymentsCorePlugin;
 use Core45\Payments\Listeners\HandlePaymentConfirmed;
 use Core45\Payments\Listeners\HandlePaymentFailed;
+use Core45\Payments\Subscriptions\SubscriptionProviderRegistry;
 use Filament\Panel;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
@@ -20,6 +21,7 @@ final class PaymentsCoreServiceProvider extends ServiceProvider
         $this->mergeConfigFrom(__DIR__.'/../config/payments-core.php', 'payments-core');
 
         $this->app->singleton(PaymentMethodRegistry::class);
+        $this->app->singleton(SubscriptionProviderRegistry::class);
 
         // register(), not boot(). Filament builds its panels during
         // FilamentServiceProvider::boot(), and Laravel runs every provider's register()

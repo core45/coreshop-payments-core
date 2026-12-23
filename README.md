@@ -193,6 +193,25 @@ visible only when the order's own method implements the contract and reports the
 refundable, requires the order policy's `update` ability, and caps the amount at the order
 total. A gateway without refund support never shows the button.
 
+## Subscriptions
+
+`Core45\Payments\Subscriptions` makes product subscriptions provider-neutral. The package
+holds only the contract; each provider is implemented by the host or a gateway package.
+The host must have `App\Models\User`, `Product`, `ProductSubscriptionPrice` and `Subscription`.
+
+- `Contracts\SubscriptionProvider`: what a provider implements. Optional features are declared
+  through `supports(Enums\SubscriptionCapability)`; an unsupported action throws
+  `UnsupportedSubscriptionAction`.
+- `SubscriptionProviderRegistry`: register from a service provider's `boot()` with
+  `extend('paypal', PayPalSubscriptionProvider::class)`. `get($key)` resolves the provider from the
+  container on first use and returns `null` for an unknown key. `available()` lists, by key, the
+  providers that accept new subscriptions.
+- `Events\SubscriptionPaymentReceived`, `SubscriptionPaymentFailed`,
+  `SubscriptionPaymentRefunded`, `SubscriptionStatusChanged`: what a provider reports to the host.
+  `subscriptionId` and `paymentId` are the provider's own IDs, `amount` is in minor units, and
+  `status` is an `Enums\SubscriptionStatus`. Dispatch and listen synchronously (no queued
+  listeners), so a failure reaches the webhook response and the provider retries.
+
 ## Stock handling by payment type (host duty)
 
 The package's `MarkOrderAsPaid` / `ReleaseOrderStock` assume the checkout reserves stock for
