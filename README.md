@@ -43,7 +43,9 @@ host application:
 - **`App\Models\Currency`** with a `code` attribute — read by
   `AbstractPaymentMethod::supportsCurrency()`.
 - **`App\Services\StockService`** with `isReservationEnabled()`, `deductStock()`,
-  `deductStockImmediately()` and `releaseStock()` (host path `app/Services/StockService.php`).
+  `deductStockImmediately()`, `releaseStock()` and
+  `checkAvailableStock(Product $product, int $quantity): bool` (host path `app/Services/StockService.php`).
+  `checkAvailableStock()` answers whether that quantity is free: `stock_qty` minus `reserved_stock`.
 - **`App\Enums\OrderStatus`**, an integer-backed enum that `status_id` is cast to, with
   `PROCESSING`, `COMPLETED`, `CANCELLED` and `REFUNDED` cases — `MarkOrderAsPaid` sets one of
   the first two depending on whether the order has physical items, and reads the last two to
@@ -51,6 +53,8 @@ host application:
   [Late payments](#late-payments).
 - **`App\Models\Product`** — `MarkOrderAsPaid`/`ReleaseOrderStock` load it by
   `itemable_id` to pass to `StockService`.
+- **Optional:** `canBeFulfilledAfterRelease(): bool` on `App\Models\Order`, when an order counts on
+  more than stock. See [Late payments](#late-payments).
 - **`config/payment-methods.php`** in the host. Host entries under
   `payment-methods.methods.{id}` override package defaults **per key**; an absent
   gateway package is a silently absent method (see below).
@@ -174,10 +178,30 @@ Since 1.4.0. A payment is late when its order is still unpaid and one of these i
 |---|---|---|
 | `order_cancelled` | `OrderCancelled` | The order was cancelled |
 | `order_refunded` | `OrderRefunded` | The order was refunded |
-| `stock_reservation_released` | `StockReservationReleased` | Stock reservations are enabled, `stock_reserved_at` and `stock_confirmed_at` are both empty, and at least one line takes stock |
+| `stock_reservation_released` | `StockReservationReleased` | Stock reservations are enabled, `stock_reserved_at` and `stock_confirmed_at` are both empty, and a product is no longer available in the needed quantity, or was deleted, or the host refuses |
 
-An order with only virtual products, or products without `stock_care`, is never late because of
-its reservation. An order that never had one, for example an order made by staff, is.
+A released reservation alone does not make a payment late. An order that takes stock and lost its
+reservation is confirmed like a payment on time (`PaymentConfirmed`, the normal status, the stock is
+deducted) only when all of these are true:
+
+- Every product is free in the needed quantity (`stock_qty` minus `reserved_stock`, quantities added
+  up per product). Units reserved by other customers never count, and their reservations are not
+  lowered.
+- Every product still exists. A deleted product counts as gone.
+- The host agrees. If `App\Models\Order` defines `canBeFulfilledAfterRelease(): bool`, it is asked
+  inside the transaction, after the products were locked, and only for orders that take stock. A host
+  without the method skips this step.
+
+Otherwise the whole order is held before any stock is deducted. There is no partial confirmation.
+The check and the deduction happen under row locks on the products, inside the transaction of
+`MarkOrderAsPaid`.
+
+A reservation made before reservations were switched off is still settled by the payment:
+`reserved_stock` is lowered, because `MarkOrderAsPaid` looks at `stock_reserved_at` only.
+
+A cancelled or refunded order is always held, whatever the stock. An order that never had a
+reservation, for example an order made by staff, follows the same availability check. An order with
+only virtual products, or products without `stock_care`, is never late because of its reservation.
 
 `MarkOrderAsPaid::handle()` records a late payment and returns `true`, but it holds the order:
 

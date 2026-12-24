@@ -18,6 +18,8 @@ enum LatePaymentReason: string
 
     case OrderCancelled = 'order_cancelled';
     case OrderRefunded = 'order_refunded';
+
+    /** The reserved stock was given back, and something the order needs is gone. */
     case StockReservationReleased = 'stock_reservation_released';
 
     /**

@@ -7,8 +7,8 @@ The behaviour tests for this package live in the **host** suite, not here:
 - `tests/Feature/Payments/MarkOrderAsPaidTest.php` — the order-paid engine, its
   idempotency, the status decision, and the events
 - `tests/Feature/Payments/LatePaymentHoldTest.php` — payments that arrive after the order was
-  cancelled, refunded or lost its reservation: the hold, the stored data, the event, every
-  gateway, and a host without the `NEEDS_REVIEW` status
+  cancelled, refunded or lost its reservation: the hold, the confirmation when everything is still
+  available, the stored data, the event, every gateway, and a host without the `NEEDS_REVIEW` status
 - `tests/Feature/Payments/RefundOrderActionTest.php` — the shared refund action: a refund that was
   accepted, refused or answered with `false`, the event, a listener that fails, and two members of
   staff who refund the same order

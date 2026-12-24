@@ -37,9 +37,9 @@ use Illuminate\Support\Facades\Log;
  *     and `status_id` only, so a BNPL sale left its reservation held forever.
  *
  * (d) A late payment fulfils nothing (since 1.4.0). When the order was cancelled or
- *     refunded, or its reserved stock was given back, the payment is recorded and the order
- *     is held with OrderStatus::NEEDS_REVIEW: no stock moves, and PaymentHeldForReview is
- *     emitted instead of PaymentConfirmed. Before, such a payment brought the order back to
+ *     refunded, or its reserved stock was given back and something it needs is gone, the payment is
+ *     recorded and the order is held with OrderStatus::NEEDS_REVIEW: no stock moves, and
+ *     PaymentHeldForReview is emitted instead of PaymentConfirmed. Before, such a payment brought the order back to
  *     life and could take stock that another customer had reserved. LatePaymentDetector
  *     decides what is late. A host without that status keeps the old behaviour.
  *
@@ -227,6 +227,9 @@ final readonly class MarkOrderAsPaid
     /**
      * Convert the order's held reservation into an actual stock deduction.
      *
+     * An order that lost its reservation takes free units. Lowering reserved_stock for it would
+     * free units that other customers have reserved.
+     *
      * Skipped when stock was already confirmed, so an order that somehow reaches
      * this action twice without `paid` being set cannot double-deduct either.
      */
@@ -235,6 +238,9 @@ final readonly class MarkOrderAsPaid
         if ($order->stock_confirmed_at !== null) {
             return;
         }
+
+        // A reservation that still exists was counted in reserved_stock, whatever the setting says today.
+        $hasReservation = $order->stock_reserved_at !== null;
 
         // Only the lines that take stock: a gift purchase line is deducted by the recipient's
         // redemption order, not here. See FulfilmentLines.
@@ -245,7 +251,7 @@ final readonly class MarkOrderAsPaid
                 continue;
             }
 
-            if ($this->stockService->isReservationEnabled()) {
+            if ($hasReservation) {
                 $this->stockService->deductStock($product, (int) $item->getAttribute('quantity'));
             } else {
                 $this->stockService->deductStockImmediately($product, (int) $item->getAttribute('quantity'));
